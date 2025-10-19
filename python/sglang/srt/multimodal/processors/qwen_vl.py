@@ -177,7 +177,8 @@ async def preprocess_video(
 ) -> torch.Tensor:
     ele = {}
     total_frames, video_fps = len(vr), vr.get_avg_fps()
-    nframes = smart_nframes({}, total_frames=total_frames, video_fps=video_fps)
+    safe_nframes = min(48, total_frames)
+    nframes = smart_nframes({"nframes": safe_nframes}, total_frames=total_frames, video_fps=video_fps)
     idx = torch.linspace(0, total_frames - 1, nframes).round().long().tolist()
     video = vr.get_batch(idx).asnumpy()
     video = torch.tensor(video).permute(0, 3, 1, 2)  # Convert to TCHW format
@@ -233,6 +234,11 @@ class QwenVLImageProcessor(SGLangBaseProcessor):
             hf_config = hf_config.thinker_config
 
         super().__init__(hf_config, server_args, _processor, *args, **kwargs)
+
+        # Disable transformers' video frame sampling since SGLang handles it
+        # This prevents double-sampling and metadata mismatch issues
+        if hasattr(self._processor, 'video_processor'):
+            self._processor.video_processor.do_sample_frames = False
 
         self.IM_START_TOKEN_ID = hf_config.vision_start_token_id
         self.IM_END_TOKEN_ID = hf_config.vision_end_token_id
